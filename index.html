@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://openrouter.ai https://api.groq.com; img-src data:">
+<meta name="referrer" content="no-referrer">
+<title>لوحة مفاتيح الـ API</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#262a33;--tx:#e8eaf0;--mut:#8b91a0;--ac:#ff7a1a;--ok:#2ecc71;--bad:#ff5c5c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;padding:16px;max-width:900px;margin-inline:auto}
+h1{font-size:22px;margin:8px 0}p.s{color:var(--mut);font-size:13px;margin:0 0 16px;line-height:1.7}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select{background:#0f1115;border:1px solid var(--line);color:var(--tx);border-radius:10px;padding:10px;font-size:14px;direction:ltr}
+input.k{flex:1;min-width:200px}
+button{background:var(--ac);color:#111;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-size:14px}
+button.g{background:#262a33;color:var(--tx)}button.d{background:#3a1f1f;color:#ff9b9b}
+.name{font-weight:700}.tag{font-size:11px;background:#262a33;border-radius:6px;padding:2px 6px;color:var(--mut);margin-inline-start:6px}
+.mask{direction:ltr;font-family:ui-monospace,monospace;color:var(--mut);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.st{background:#0f1115;border:1px solid var(--line);border-radius:10px;padding:8px}
+.st b{display:block;font-size:16px;margin-top:2px;direction:ltr;text-align:right}.st span{font-size:11px;color:var(--mut)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.warn{font-size:12px;color:var(--mut);border:1px dashed var(--line);border-radius:10px;padding:10px;line-height:1.8}
+</style>
+</head>
+<body>
+<h1>لوحة مفاتيح الـ API</h1>
+<p class="s">الصق مفاتيحك هنا. بتتخزن في متصفحك بس (localStorage) ومبتتبعتش لأي مكان غير OpenRouter وGroq لما تدوس "تحديث". الصفحة دي مفيهاش أي مفتاح جاهز.</p>
+
+<div class="card">
+  <div class="row">
+    <select id="prov"><option value="openrouter">OpenRouter</option><option value="groq">Groq</option></select>
+    <input id="nm" placeholder="اسم (اختياري)" style="width:150px">
+    <input id="ky" class="k" placeholder="sk-or-v1-... أو gsk_..." autocomplete="off" spellcheck="false">
+    <button id="add">إضافة</button>
+  </div>
+</div>
+
+<div class="row" style="margin-bottom:12px">
+  <button id="all">تحديث الكل</button>
+  <button class="g" id="exp">تصدير نسخة (بدون المفاتيح)</button>
+  <button class="d" id="wipe">مسح كل المفاتيح من المتصفح</button>
+</div>
+
+<div id="list"></div>
+
+<div class="warn">
+ملاحظات:<br>
+• OpenRouter: الرصيد = إجمالي الرصيد − الاستهلاك. الحساب المجاني رصيده صفر، والنماذج المجانية (اسمها بتنتهي بـ :free) ليها حد يومي للحساب كله مش لكل مفتاح، يعني مفاتيح كتير على نفس الحساب مش بتزود الحد.<br>
+• Groq: مفيش API يعرض الرصيد. "تحديث" بيبعت طلب صغير جدًا (1 توكن) ويقرأ حدود الطلبات والتوكنات المتبقية من الـ headers.<br>
+• لو الصفحة اتفتحت من ملف على الموبايل ومتصفحك منع الاتصال، افتحها من أي استضافة ثابتة (GitHub Pages مثلًا).
+</div>
+
+<script>
+const LS='keydash.v1';
+const $=s=>document.querySelector(s);
+const load=()=>{try{return JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){return[]}};
+const save=a=>localStorage.setItem(LS,JSON.stringify(a));
+const mask=k=>k.length<12?'••••':k.slice(0,8)+'••••'+k.slice(-4);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>(n==null||isNaN(n))?'-':Number(n).toLocaleString('en',{maximumFractionDigits:4});
+let data={};
+function render(){
+  const a=load();const L=$('#list');
+  if(!a.length){L.innerHTML='<div class="card" style="color:var(--mut)">مفيش مفاتيح لسه.</div>';return}
+  L.innerHTML=a.map((e,i)=>{
+    const d=data[e.id]||{};
+    let st='';
+    if(d.err)st=`<div class="bad" style="margin-top:8px;font-size:13px">${esc(d.err)}</div>`;
+    else if(d.rows)st='<div class="stats">'+d.rows.map(r=>`<div class="st"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')+'</div>';
+    return `<div class="card"><div class="row"><div style="flex:1"><span class="name">${esc(e.name||('مفتاح '+(i+1)))}</span><span class="tag">${e.prov}</span><div class="mask">${esc(mask(e.key))}</div></div>
+    <button class="g" data-a="cp" data-i="${i}">نسخ</button><button data-a="rf" data-i="${i}">تحديث</button><button class="d" data-a="rm" data-i="${i}">حذف</button></div>${st}</div>`}).join('');
+}
+async function chkOR(e){
+  const h={Authorization:'Bearer '+e.key};
+  const [k,c]=await Promise.all([fetch('https://openrouter.ai/api/v1/key',{headers:h}),fetch('https://openrouter.ai/api/v1/credits',{headers:h})]);
+  if(k.status===401)throw new Error('المفتاح مرفوض (401)');
+  const kd=(await k.json()).data||{};let cd={};if(c.ok)cd=(await c.json()).data||{};
+  const rows=[];
+  if(cd.total_credits!=null)rows.push(['رصيد الحساب $',fmt(cd.total_credits-cd.total_usage)],['إجمالي الشحن $',fmt(cd.total_credits)]);
+  rows.push(['استهلاك المفتاح $',fmt(kd.usage)],['استهلاك اليوم $',fmt(kd.usage_daily)]);
+  if(kd.limit!=null)rows.push(['حد المفتاح $',fmt(kd.limit)],['المتبقي من الحد $',fmt(kd.limit_remaining)]);
+  if(kd.free_model_daily_requests)rows.push(['طلبات مجانية اليوم',kd.free_model_daily_requests.used+' / '+kd.free_model_daily_requests.limit]);
+  if(kd.expires_at)rows.push(['ينتهي',kd.expires_at.slice(0,10)]);
+  return rows;
+}
+async function chkGroq(e){
+  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+e.key,'Content-Type':'application/json'},body:JSON.stringify({model:'llama-3.1-8b-instant',max_tokens:1,messages:[{role:'user',content:'hi'}]})});
+  if(r.status===401)throw new Error('المفتاح مرفوض (401)');
+  const g=n=>r.headers.get(n);
+  const rows=[['الحالة',r.ok?'شغال':'HTTP '+r.status]];
+  [['طلبات متبقية اليوم','x-ratelimit-remaining-requests'],['حد الطلبات اليومي','x-ratelimit-limit-requests'],['توكنات متبقية (دقيقة)','x-ratelimit-remaining-tokens'],['حد التوكنات (دقيقة)','x-ratelimit-limit-tokens']].forEach(([l,h])=>{if(g(h)!=null)rows.push([l,g(h)])});
+  return rows;
+}
+async function refresh(i){
+  const a=load();const e=a[i];if(!e)return;data[e.id]={rows:[['...','جاري']]};render();
+  try{data[e.id]={rows:await(e.prov==='groq'?chkGroq(e):chkOR(e))}}catch(x){data[e.id]={err:x.message==='Failed to fetch'?'فشل الاتصال (شبكة أو منع من المتصفح)':x.message}}
+  render();
+}
+$('#add').onclick=()=>{
+  const key=$('#ky').value.trim();if(!key)return;
+  const a=load();a.push({id:Date.now()+''+Math.random().toString(36).slice(2,6),prov:$('#prov').value,name:$('#nm').value.trim(),key});
+  save(a);$('#ky').value='';$('#nm').value='';render();refresh(a.length-1);
+};
+$('#ky').oninput=e=>{const v=e.target.value.trim();if(v.startsWith('gsk_'))$('#prov').value='groq';else if(v.startsWith('sk-or-'))$('#prov').value='openrouter'};
+$('#list').onclick=async ev=>{
+  const b=ev.target.closest('button');if(!b)return;const i=+b.dataset.i,a=load();
+  if(b.dataset.a==='cp'){try{await navigator.clipboard.writeText(a[i].key);b.textContent='اتنسخ ✓';setTimeout(render,1200)}catch(e){b.textContent='فشل النسخ'}}
+  if(b.dataset.a==='rf')refresh(i);
+  if(b.dataset.a==='rm'&&confirm('حذف المفتاح من المتصفح؟')){a.splice(i,1);save(a);render()}
+};
+$('#all').onclick=async()=>{const n=load().length;for(let i=0;i<n;i++)await refresh(i)};
+$('#wipe').onclick=()=>{if(confirm('مسح كل المفاتيح من المتصفح؟')){localStorage.removeItem(LS);data={};render()}};
+$('#exp').onclick=()=>{
+  const out=load().map(e=>({provider:e.prov,name:e.name,key_hint:mask(e.key),status:data[e.id]&&data[e.id].rows||data[e.id]&&data[e.id].err||null}));
+  const u='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(out,null,2));
+  const a=document.createElement('a');a.href=u;a.download='keys-status.json';a.click();
+};
+render();
+</script>
+</body>
+</html>
